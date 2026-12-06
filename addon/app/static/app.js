@@ -307,7 +307,12 @@ function renderRooms() {
   tbody.innerHTML = "";
   const doorSensors = ENTITIES.filter(e => e.domain === "binary_sensor");
 
-  Object.entries(rooms).forEach(([seg, name]) => {
+  // The robot's own cleaning order (#8): a JS object always iterates numeric
+  // keys in number order, so follow CFG.room_order, then any rooms it misses.
+  const order = (CFG.room_order || []).filter(s => s in rooms);
+  const orderedRooms = [...order, ...Object.keys(rooms).filter(s => !order.includes(s))]
+    .map(s => [s, rooms[s]]);
+  orderedRooms.forEach(([seg, name]) => {
     const rc = roomCfg(seg);
     const tr = document.createElement("tr");
     tr.className = "room-row" + (rc.enabled === false ? " off" : "");

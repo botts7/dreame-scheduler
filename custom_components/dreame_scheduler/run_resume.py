@@ -41,3 +41,33 @@ def task_words_stale(vacuum_parked: bool, status_active: bool,
     run's history record says the task completed. A mid-task dock (mop wash,
     recharge) logs completed=False, so it is unaffected."""
     return bool(vacuum_parked) and not status_active and bool(record_completed)
+
+
+def resume_keep(segments, cleaned: dict | None, queued_at: str | None,
+                enabled) -> tuple[list[str], list[str]]:
+    """Which queued rooms to resume after an interruption: (keep, dropped).
+
+    A room is dropped only if it has been cleaned since the interruption
+    queued it, or it's no longer an enabled room. Issue #9: the old filter kept
+    only rooms still pending for the WEEK, so a room ticked on several days
+    (Kitchen, every day) that was already cleaned once this week was silently
+    dropped from the same day's resume."""
+    from datetime import datetime
+
+    def _ts(v):
+        try:
+            return datetime.fromisoformat(str(v))
+        except (TypeError, ValueError):
+            return None
+
+    since = _ts(queued_at)
+    allowed = {str(s) for s in (enabled or [])}
+    keep, dropped = [], []
+    for seg in [str(s) for s in (segments or [])]:
+        done_at = _ts((cleaned or {}).get(seg))
+        try:
+            cleaned_since = since is not None and done_at is not None and done_at >= since
+        except TypeError:   # naive vs aware timestamp: can't tell, keep the room
+            cleaned_since = False
+        (dropped if cleaned_since or seg not in allowed else keep).append(seg)
+    return keep, dropped

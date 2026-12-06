@@ -3,6 +3,28 @@
 All notable changes to the Dreame Scheduler integration and its companion
 add-on are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.6.7] (2026-12-06)
+
+### Integration (`custom_components/dreame_scheduler`)
+- **Rooms are cleaned in the robot's own order** (#8). The rooms sent to the
+  robot were in room-number order, not the order set in the Dreame app. They
+  now follow each room's Order setting (or the robot's cleaning sequence), with
+  rooms that have no order after them. Thanks to poksh for the report.
+- **Fix: an interrupted run now finishes all its rooms** (#9). When a run was
+  interrupted (someone came home), the resume dropped any room already cleaned
+  earlier in the week, so a room ticked on several days (a kitchen every day)
+  was never finished that day. Now a queued room is only dropped if it was
+  cleaned after the interruption, or is no longer scheduled, and the dropped
+  rooms are logged. Thanks to ibrikin for the report.
+- **Fix: no false "Vacuum overreached" right after a resume.** When a water
+  fault stopped a run and the remaining rooms went out again seconds later, the
+  robot was still reporting the task it had just been stopped from, so the
+  scheduler wrongly sent it home and lost track of the clean. The check now waits
+  until the robot has taken the new task (or 90 seconds) before judging it.
+
+### Add-on
+- The room list follows the robot's cleaning order (#8).
+
 ## [0.6.6] (2026-11-27)
 
 ### Integration (`custom_components/dreame_scheduler`)

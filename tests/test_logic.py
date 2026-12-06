@@ -494,6 +494,14 @@ check("parked fault: fixes avoid em-dashes", all("—" not in f for _, f in pf._
 check("chain: catch-up 1 min after a run on 40% waits", cg.chained_battery_ok(40, 60) is False)
 check("chain: recharged to 80% goes", cg.chained_battery_ok(80, 60) is True)
 check("chain: over an hour since last run goes", cg.chained_battery_ok(40, 3600) is True)
+# Overreach right after a dispatch (live 2026-12-03): the robot still reports
+# the 5-room task it was just stopped from, 5 s after room 1 was sent.
+check("overreach: stale old task 5 s after dispatch is not judged", cg.overreaching({1, 2, 4, 7, 8}, {1}, False, 5) is False)
+check("overreach: still stale after the grace is judged", cg.overreaching({1, 2, 4, 7, 8}, {1}, False, 90) is True)
+check("overreach: robot showed our rooms, then strays: judged at once", cg.overreaching({1, 2}, {1}, True, 5) is True)
+check("overreach: robot on our rooms is fine", cg.overreaching({1}, {1, 4}, False, 500) is False)
+check("overreach: unknown robot task is fine", cg.overreaching(set(), {1}, True, 500) is False)
+check("overreach: unknown start time is judged", cg.overreaching({2}, {1}, False, None) is True)
 check("chain: no previous run goes", cg.chained_battery_ok(40, None) is True)
 check("chain: unknown battery fails open", cg.chained_battery_ok(None, 60) is True)
 check("chain: string battery parsed", cg.chained_battery_ok("85", 60) is True)

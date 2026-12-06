@@ -114,3 +114,25 @@ def chained_battery_ok(level: float | int | str | None,
         return float(level) >= float(minimum)
     except (TypeError, ValueError):
         return True
+
+
+# Right after a dispatch the robot can still report the task it was just
+# stopped from. Live 2026-12-03: a water fault stopped a 5-room task, the
+# resume sent room 1 five seconds later, and active_segments still read the old
+# five rooms, so the overreach guard sent it home and the room was finished
+# untracked. Judge overreach only once the robot has shown our rooms, or after
+# this grace (a genuinely stale task never shows them).
+OVERREACH_GRACE_SECONDS = 90
+
+
+def overreaching(robot_segments, wanted_segments, acked: bool,
+                 seconds_since_dispatch: float | None,
+                 *, grace: float = OVERREACH_GRACE_SECONDS) -> bool:
+    """True when the robot's task covers rooms we never sent, and that report
+    can be trusted: it has already shown our rooms (``acked``), or ``grace``
+    seconds have passed since the dispatch (unknown elapsed = trusted)."""
+    robot = set(robot_segments or ())
+    want = set(wanted_segments or ())
+    if not robot or not want or robot <= want:
+        return False
+    return bool(acked) or seconds_since_dispatch is None or seconds_since_dispatch >= grace

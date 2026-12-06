@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.5
+
+- **Rooms are listed in the robot's cleaning order**, the same order as the
+  Dreame app, instead of by room number (#8).
+- Pairs with integration 0.6.7.
+
+## 0.6.4
+
+- **Mop days in the room editor.** Tick the weekdays a room gets mopped; it
+  vacuums only on its other scheduled days. Leave them all unticked to keep
+  using the mop cadence.
+- **"Count cleans started outside the scheduler" toggle.** Credits cleans
+  started from the Dreame app, a voice assistant or the robot's own schedule.
+  Off by default.
+- Pairs with integration 0.6.6.
+
 ## 0.6.3
 
 - **Presence picker lists binary sensors and toggle helpers** (integration #2,

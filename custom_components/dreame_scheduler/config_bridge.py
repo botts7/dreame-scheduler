@@ -19,6 +19,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
+from . import room_order
 from .scheduler import (
     active_map_key,
     is_flat_rooms,
@@ -333,6 +334,13 @@ def async_register_config_services(hass: HomeAssistant) -> None:
                 rooms[str(n)] = name
         return rooms
 
+    def _room_order(prefix: str, vacuum_id: str | None) -> list[str]:
+        segs = list(_discover_rooms(prefix))
+        vac = hass.states.get(vacuum_id) if vacuum_id else None
+        seq = vac.attributes.get("cleaning_sequence") if vac else None
+        selects = {s: _sval(room_entity("select", prefix, s, "order")) for s in segs}
+        return room_order.ordered(segs, seq if isinstance(seq, (list, tuple)) else None, selects)
+
     def _scheduler_entities(entry: ConfigEntry) -> dict[str, str]:
         """This scheduler's OWN entities, keyed by their stable unique-id suffix
         (status/rooms_cleaned/enabled/clean_now/... ), read from the registry so
@@ -369,6 +377,10 @@ def async_register_config_services(hass: HomeAssistant) -> None:
             "options": opts,
             "defaults": _DEFAULTS,
             "rooms": _discover_rooms(prefix),
+            # The robot's own cleaning order, so the add-on lists rooms the way
+            # the Dreame app does (#8). A JS object always iterates numeric keys
+            # in number order, hence a separate list.
+            "room_order": _room_order(prefix, entry.data.get(CONF_VACUUM_ENTITY)),
             "modes": _opt_options(prefix, "cleaning_mode", entry.data.get(CONF_VACUUM_ENTITY), "cleaning_mode_list"),
             "suctions": _opt_options(prefix, "suction_level", entry.data.get(CONF_VACUUM_ENTITY), "suction_level_list"),
             "weekdays": WEEKDAYS,

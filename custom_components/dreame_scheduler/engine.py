@@ -175,13 +175,14 @@ from .const import (
 from .consumables import CONSUMABLE_BY_KEY, CONSUMABLES, evaluate_consumables
 from .mop_lost import is_mop_lost, plan_send as mop_lost_plan_send
 from .offline_hold import OFFLINE_REASON, hold_notice, robot_online
-from .run_resume import resume_with_start, stuck_flag_on_pause_change, task_words_stale
+from .run_resume import resume_keep, resume_with_start, stuck_flag_on_pause_change, task_words_stale
 from .parked_fault import fault_fix, parked_fault, plan as parked_fault_plan
 from . import external_session as ext_sess
 from . import missed_cleans as missed
 from . import fault_watch
 from . import notify_payload
 from . import room_dwell
+from . import room_order
 from .scheduler import (
     advance_mop_cadence,
     resolve_mop_days,
@@ -634,13 +635,17 @@ class SchedulerEngine:
                     pass
         return out
 
-    def _robot_overreaching(self, run: dict) -> bool:
+    def _robot_overreaching(self, run: dict, now: datetime) -> bool:
         """True if the robot is cleaning rooms we did NOT dispatch — a firmware
         task-state bleed (a stale whole-house task resuming, seen 2026-07-20). It
-        must never clean rooms unbidden, least of all while someone's home."""
+        must never clean rooms unbidden, least of all while someone's home.
+        Not judged in the first seconds after a dispatch while the robot still
+        reports the task it was just stopped from (clean_guards.overreaching)."""
         robot = self._robot_active_segments()
         want = {int(s) for s in run.get("segments", []) if str(s).isdigit()}
-        return bool(robot) and bool(want) and not robot.issubset(want)
+        started = _parse_iso(run.get("started"))
+        elapsed = (now - started).total_seconds() if started else None
+        return clean_guards.overreaching(robot, want, bool(run.get("acked")), elapsed)
 
     def _error_active(self) -> bool:
         # Only a GENUINE fault should block/interrupt cleaning. The vacuum
@@ -1170,6 +1175,15 @@ class SchedulerEngine:
                 return None
             rooms |= missed.path_rooms(trail.get("pixel"), trail.get("points"))
         return rooms
+
+    def _in_robot_order(self, segments) -> list[str]:
+        """``segments`` sorted by the robot's cleaning order (room_order)."""
+        va = self.hass.states.get(self._vacuum_entity)
+        sequence = _plain_attr(va.attributes.get("cleaning_sequence")) if va else None
+        selects = {str(s): self._sval(room_entity("select", self._prefix, s, "order"))
+                   for s in segments}
+        return room_order.ordered(segments, sequence if isinstance(sequence, (list, tuple)) else None,
+                                  selects)
 
     async def _track_room_dwell(self, run: dict, now: datetime) -> None:
         """Add the time since the last evaluation to the room the robot is in,
@@ -3278,6 +3292,9 @@ class SchedulerEngine:
         ``sweep_only`` is a set of segment-ids to clean sweep-only this run
         regardless of their mop cadence (a per-room "vacuum only" extra pass)."""
         sweep_only = set(sweep_only or ())
+        # Clean in the robot's own room order (the one set in the Dreame app),
+        # not room-number order (#8).
+        segments = self._in_robot_order(segments)
         if fault_watch.mop_hold_active(self.tracker.mop_hold_day, now.date().isoformat()):
             # A water fault hit earlier today: vacuum only until tomorrow.
             sweep_only |= {str(s) for s in segments}
@@ -3529,7 +3546,12 @@ class SchedulerEngine:
         # stale whole-house task bleeding back in — live 2026-07-20). Rein it in:
         # send it home and finalise as interrupted, so it can't clean the house
         # unbidden. Mark interrupting once so we don't fight it every tick.
-        if self._robot_overreaching(run) and not run.get("interrupting"):
+        robot_segs = self._robot_active_segments()
+        if (robot_segs and not run.get("acked")
+                and robot_segs <= {int(s) for s in run.get("segments", []) if str(s).isdigit()}):
+            run["acked"] = True     # the robot has taken our task (overreach guard)
+            await self.tracker.async_set_active_run(run)
+        if self._robot_overreaching(run, now) and not run.get("interrupting"):
             stray = sorted(self._robot_active_segments()
                            - {int(s) for s in run.get("segments", []) if str(s).isdigit()})
             stray_names = ", ".join(self._room_name(str(s)) for s in stray) or "another room"
@@ -3859,7 +3881,7 @@ class SchedulerEngine:
         if interrupted:
             if skipped and bool(self._opt(OPT_RESUME_WHEN_AWAY, DEFAULT_RESUME_WHEN_AWAY)):
                 await self.tracker.async_set_resume(
-                    {"segments": skipped, "kind": run.get("kind", "daily")}
+                    {"segments": skipped, "kind": run.get("kind", "daily"), "queued_at": ts}
                 )
             await self.tracker.async_set_last_run({
                 "kind": run.get("kind"), "finished": ts, "interrupted": True,
@@ -4023,8 +4045,20 @@ class SchedulerEngine:
         """Finish an interrupted run's remaining rooms once the house is empty
         again. Returns True if it handled the tick (dispatched or is waiting)."""
         resume = self.tracker.resume
-        pend = set(pending_rooms(self._rooms(), self.tracker.cleaned))
-        segs = [s for s in resume.get("segments", []) if s in pend]
+        if resume.get("queued_at"):
+            # Drop only rooms cleaned since the interruption, or no longer
+            # enabled (#9): a room ticked on several days may well have been
+            # cleaned earlier in the week and still needs finishing today.
+            segs, dropped = resume_keep(resume.get("segments", []), self.tracker.cleaned,
+                                        resume.get("queued_at"), all_enabled_segments(self._rooms()))
+        else:
+            # Queued by an older version (no timestamp): the old weekly filter.
+            pend = set(pending_rooms(self._rooms(), self.tracker.cleaned))
+            segs = [s for s in resume.get("segments", []) if s in pend]
+            dropped = [s for s in resume.get("segments", []) if s not in pend]
+        if dropped:
+            _LOGGER.info("resume: dropped %s (cleaned since the interruption, or no longer scheduled)",
+                         [self._room_name(s) for s in dropped])
         if not segs:
             await self.tracker.async_set_resume(None)
             return False
