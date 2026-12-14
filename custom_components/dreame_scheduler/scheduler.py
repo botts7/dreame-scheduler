@@ -230,6 +230,25 @@ def pending_rooms(rooms: dict, cleaned: dict | set | list) -> list[str]:
     return sorted(pend, key=_seg_sort_key)
 
 
+def day_reached(days, weekday: int, week_start_day: int = 0) -> bool:
+    """True once at least one of a room's ticked ``days`` has come this week
+    (today included). A room with no days relies on the catch-up alone, so it
+    always counts."""
+    if not days:
+        return True
+    today = (weekday - week_start_day) % 7
+    return any((int(d) - week_start_day) % 7 <= today for d in days)
+
+
+def catchup_rooms(rooms: dict, cleaned, weekday: int, week_start_day: int = 0) -> list[str]:
+    """Rooms the catch-up should clean now: still pending this week AND past
+    (or on) one of their days. A room whose day hasn't come yet waits for its
+    own daily run: pulling it forward cleaned it twice (live 2026-12-08, the
+    Tuesday catch-up did Wednesday's Passage, which then ran again Wednesday)."""
+    return [s for s in pending_rooms(rooms, cleaned)
+            if day_reached((rooms.get(s) or {}).get("days"), weekday, week_start_day)]
+
+
 def all_enabled_segments(rooms: dict) -> list[str]:
     """Every enabled segment-id, sorted — the target of the weekly guarantee."""
     return sorted(_enabled_rooms(rooms).keys(), key=_seg_sort_key)
@@ -450,6 +469,7 @@ def choose_dispatch(
     catchup_dispatched_on: str | None,
     slots_done=None,
     opportunistic_catchup: bool = False,
+    week_start_day: int = 0,
 ) -> Decision:
     """Decide whether a daily or catch-up dispatch is due right now.
 
@@ -529,13 +549,16 @@ def choose_dispatch(
         and now_min >= catchup_time_min
         and catchup_dispatched_on != today_iso
     ):
-        pend = pending_rooms(rooms, cleaned)
+        pend = catchup_rooms(rooms, cleaned, weekday, week_start_day)
         if pend:
             reason = ("catch-up: pending rooms, house free"
                       if opportunistic_catchup and weekday != catchup_day
                       else "weekly whole-house catch-up")
             return Decision(action="dispatch", kind="catchup", segments=pend,
                             reason=reason)
+        if pending_rooms(rooms, cleaned):
+            # Only rooms whose day is still to come: they wait for it.
+            return Decision(action="idle", kind="catchup", reason="nothing_overdue")
         return Decision(action="idle", kind="catchup", reason="week_already_complete")
 
     return Decision(action="idle", reason="not_time")

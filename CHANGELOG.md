@@ -3,6 +3,15 @@
 All notable changes to the Dreame Scheduler integration and its companion
 add-on are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.6.8] (2026-12-14)
+
+### Integration (`custom_components/dreame_scheduler`)
+- **Fix: the catch-up no longer cleans rooms ahead of their day.** The catch-up
+  (on the catch-up day, or any free day with "Catch up on any free day" on)
+  cleaned every room not yet done that week, including rooms whose day hadn't
+  come. Those rooms were then cleaned again on their own day. It now only
+  takes rooms whose day has already come (and rooms with no days ticked).
+
 ## [0.6.7] (2026-12-06)
 
 ### Integration (`custom_components/dreame_scheduler`)

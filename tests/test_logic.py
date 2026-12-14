@@ -179,6 +179,27 @@ o6 = sc.choose_dispatch(now_date=date(2026, 7, 8), weekday=2, now_min=610, rooms
                         catchup_time_min=600, catchup_dispatched_on=None, opportunistic_catchup=True)
 check("daily wins over opportunistic on same tick", o6.action == "dispatch" and o6.kind == "daily")
 
+# ---- catch-up takes only rooms whose day has come (live 2026-12-08) ----
+# The real week: Mon 1,2,8 / Tue 4,7,15(+Fri) / Wed 13 / Thu 1,2,4,7,8.
+wk = {"1": {"enabled": True, "days": [0, 3]}, "2": {"enabled": True, "days": [0, 3]},
+      "8": {"enabled": True, "days": [0, 3]}, "4": {"enabled": True, "days": [1, 3]},
+      "7": {"enabled": True, "days": [1, 3]}, "15": {"enabled": True, "days": [1, 4]},
+      "13": {"enabled": True, "days": [2]}, "9": {"enabled": True, "days": []}}
+mon_done = {"1": "x", "2": "x", "8": "x"}
+tue = dict(now_date=date(2026, 12, 8), weekday=1, now_min=870, rooms=wk, cleaned=mon_done,
+           daily_time_min=600, day_dispatched_on="2026-12-08", catchup_enabled=False, catchup_day=6,
+           catchup_time_min=600, catchup_dispatched_on=None, opportunistic_catchup=True)
+c1 = sc.choose_dispatch(**tue)
+check("Tue catch-up skips Wednesday's Passage", c1.kind == "catchup" and "13" not in c1.segments)
+check("Tue catch-up takes Tuesday's rooms and day-less rooms", c1.segments == ["4", "7", "9", "15"])
+c2 = sc.choose_dispatch(**{**tue, "cleaned": {**mon_done, "4": "x", "7": "x", "15": "x", "9": "x"}})
+check("only future-day rooms left -> idle, not marked complete", c2.action == "idle" and c2.reason == "nothing_overdue")
+c3 = sc.choose_dispatch(**{**tue, "now_date": date(2026, 12, 10), "weekday": 3, "day_dispatched_on": "2026-12-10",
+                           "cleaned": {**mon_done, "4": "x", "7": "x", "15": "x", "9": "x"}})
+check("Thu catch-up picks up missed Wednesday Passage", c3.segments == ["13"])
+check("day_reached: week starting Sunday", sc.day_reached([6], 0, week_start_day=6) is True
+      and sc.day_reached([1], 6, week_start_day=6) is False)
+
 # ---- holiday / extended-away pause ----
 check("holiday off -> no hold", sc.holiday_hold(False, 10, 3, True) is False)
 check("holiday: away >= N days + clean -> hold", sc.holiday_hold(True, 3, 3, True) is True)

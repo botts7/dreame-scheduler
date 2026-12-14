@@ -2951,6 +2951,7 @@ class SchedulerEngine:
             catchup_dispatched_on=self.tracker.catchup_dispatched,
             slots_done=self.tracker.slots_done_today(today.isoformat()),
             opportunistic_catchup=bool(self._opt(OPT_OPPORTUNISTIC_CATCHUP, DEFAULT_OPPORTUNISTIC_CATCHUP)),
+            week_start_day=self._opt_int(OPT_WEEK_START_DAY, DEFAULT_WEEK_START_DAY),
         )
 
         if decision.action == "idle":
